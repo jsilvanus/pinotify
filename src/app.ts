@@ -23,7 +23,7 @@ function roleOf(config: AppConfig, header: string | undefined): Role | null {
   return null;
 }
 
-const CHANNELS = new Set(["email", "sms"]);
+const CHANNELS = new Set(["email", "sms", "notification"]);
 
 export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: FastifyInstance; hub: NotifyHub } {
   const app = Fastify({ logger: { level: process.env["NODE_ENV"] === "test" ? "silent" : "info" } });
@@ -57,13 +57,13 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
     "/api/v1/notify",
     async (req, reply) => {
       const b = req.body ?? {};
-      if (typeof b.channel !== "string" || !CHANNELS.has(b.channel)) throw new HubError(400, 'channel must be "email" or "sms"');
+      if (typeof b.channel !== "string" || !CHANNELS.has(b.channel)) throw new HubError(400, 'channel must be "email", "sms", or "notification"');
       if (typeof b.contact !== "string" || !b.contact) throw new HubError(400, "contact (slug) is required");
       if (typeof b.text !== "string" || !b.text.trim() || b.text.length > 1000) throw new HubError(400, "text is required (max 1000 characters)");
       if (b.subject !== undefined && (typeof b.subject !== "string" || b.subject.length > 200)) throw new HubError(400, "subject must be a string (max 200)");
       if (b.trigger !== undefined && (typeof b.trigger !== "string" || b.trigger.length > 40)) throw new HubError(400, "trigger must be a short string");
       const result = await hub.send({
-        channel: b.channel as "email" | "sms",
+        channel: b.channel as "email" | "sms" | "notification",
         contact: b.contact,
         text: b.text.trim(),
         ...(b.subject ? { subject: b.subject as string } : {}),

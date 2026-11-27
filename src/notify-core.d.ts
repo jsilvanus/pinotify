@@ -1,6 +1,6 @@
 // Hand-written types for @jsilvanus/notify-core (plain JavaScript, no bundled types yet).
 declare module "@jsilvanus/notify-core" {
-  export type Channel = "email" | "sms";
+  export type Channel = "email" | "sms" | "notification";
 
   export interface Contact {
     slug: string;
@@ -9,6 +9,7 @@ declare module "@jsilvanus/notify-core" {
     smsNumber: string | null;
     consentEmail: boolean;
     consentSms: boolean;
+    consentNotification?: boolean;
     active: boolean;
     fixed?: boolean;
     createdAt?: number;
@@ -32,7 +33,7 @@ declare module "@jsilvanus/notify-core" {
     provider?: string;
     send(msg: { to: string; subject?: string; text: string }): Promise<{ id?: string } | undefined>;
   }
-  export type Adapters = { email?: Adapter; sms?: Adapter };
+  export type Adapters = { email?: Adapter; sms?: Adapter; notification?: Adapter; [key: string]: Adapter | undefined };
 
   export interface SendResult {
     status: string;
@@ -48,6 +49,9 @@ declare module "@jsilvanus/notify-core" {
     providerId?: string | undefined;
     error?: string | undefined;
   }
+
+  export function createRateLimiter(opts: { limit: number; windowMs: number; now?: () => number }): { take(key: string): boolean };
+  export function createCooldown(opts: { cooldownMs: number; now?: () => number }): { take(key: string): boolean };
 
   export function createNotifyService(opts: {
     adapters: Adapters;

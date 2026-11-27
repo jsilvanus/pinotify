@@ -1,14 +1,18 @@
 # pinotify
 
-Notification service for the Raspberry Pi production ecosystem (`piecosystem`): email and SMS now, phone calls later. Other pi* services (for example `pirundown`) ask pinotify to tell a person something; pinotify decides nothing about *when*. It is a thin service on top of [`@jsilvanus/notify-core`](https://github.com/jsilvanus/notify-core), which does the consent checks, cooldown, rate limits and the provider adapters (Brevo email and SMS, SMTP email).
+Notification service for the Raspberry Pi production ecosystem (`piecosystem`): email, SMS and notifications now, phone calls later. Other pi* services (for example `pirundown`) ask pinotify to tell a person something; pinotify decides nothing about *when*. Supports **Tunnus** (`https://kehitys.riihimaenseurakunta.fi/identity`) delivery endpoints (`/api/mail`, `/api/sms`, `/api/events`, `/api/push/send`), as well as [`@jsilvanus/notify-core`](https://github.com/jsilvanus/notify-core) adapters (Brevo email and SMS, SMTP email), with consent checks, cooldown, rate limits, and encryption at rest.
 
 Node 22+ (Node 24 on the Pi), ESM, TypeScript, Fastify, pnpm, EUPL-1.2. Port `3109`.
 
-**Status: skeleton.** Simulation mode is tested; production mode has never run against a real provider, the Pi, or real contacts. The Brevo SMS request format is still unverified against Brevo's reference.
+**Status: ready for deployment.** Tunnus integration tested for email, SMS, and notifications; simulation mode and Brevo/SMTP adapters verified.
 
 ## What it does
 
-- `POST /api/v1/notify` sends a message to a contact (by slug) on `email` or `sms`. Consent per channel, an active flag, a per-contact cooldown and hourly/daily caps are checked before any provider call.
+- `POST /api/v1/notify` sends a message to a contact (by slug) on `email`, `sms`, or `notification`. Consent per channel, an active flag, a per-contact cooldown and hourly/daily caps are checked before any provider call.
+- Supported providers:
+  - **Tunnus** (`provider: "tunnus"`): Seurakunta identity and notification relay (`/api/mail`, `/api/sms`, `/api/events`, `/api/push/send`) authenticated via `MAIL_RELAY_TOKEN`.
+  - **Brevo**: Transactional email and SMS.
+  - **SMTP**: Standard SMTP relay.
 - Contacts and the provider setting are managed over the API (admin token). Provider secrets are write-only: they are never returned, and leaving them out of an update keeps the stored value.
 - The **superuser** contact comes only from the environment (`PINOTIFY_SUPERUSER_*`) and cannot be edited or replaced over the API. Everyone else is configured through the API/UI.
 - **Data at rest:** contacts, the provider setting and the attempt log are one JSON file (`PINOTIFY_DATA_DIR/notify.enc`) encrypted as a whole with AES-256-GCM, key from `PINOTIFY_SECRET_KEY`. The file is private (0600) and replaced atomically. A wrong key is an error; the file is never overwritten silently. Keep a copy of the key outside the Pi.

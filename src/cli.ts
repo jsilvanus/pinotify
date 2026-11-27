@@ -18,7 +18,7 @@ USAGE:
   pinotify [--url <url>] [--json] <command>
 
 COMMANDS:
-  send <email|sms> <slug> <text...>   Send a message to a contact
+  send <email|sms|notification> <slug> <text...>   Send a message to a contact
   contacts                            List contacts
   contact <slug>                      Show one contact
   add <slug> [--email a@b.c] [--sms +358...] [--name N] [--consent-email] [--consent-sms]

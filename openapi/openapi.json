@@ -52,7 +52,7 @@
         "type": "object",
         "required": ["channel", "contact", "text"],
         "properties": {
-          "channel": { "type": "string", "enum": ["email", "sms"] },
+          "channel": { "type": "string", "enum": ["email", "sms", "notification"] },
           "contact": { "type": "string", "description": "Contact slug" },
           "text": { "type": "string", "maxLength": 1000 },
           "subject": { "type": "string", "maxLength": 200 },
@@ -86,9 +86,9 @@
         "type": "object",
         "required": ["provider"],
         "properties": {
-          "provider": { "type": "string", "enum": ["brevo", "smtp"] },
-          "config": { "type": "object", "description": "brevo: senderEmail, senderName?, smsSender?; smtp: host, port, secure?, user?, from" },
-          "secrets": { "type": "object", "description": "brevo: apiKey; smtp: pass. Write-only." }
+          "provider": { "type": "string", "enum": ["brevo", "smtp", "tunnus"] },
+          "config": { "type": "object", "description": "brevo: senderEmail, senderName?, smsSender?; smtp: host, port, secure?, user?, from; tunnus: url?, from?, tenant?" },
+          "secrets": { "type": "object", "description": "brevo: apiKey; smtp: pass; tunnus: relayToken. Write-only." }
         }
       },
       "ProviderStatus": {

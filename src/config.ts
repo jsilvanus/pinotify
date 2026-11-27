@@ -10,6 +10,12 @@ export interface AppConfig {
   limits: { perHour: number; perDay: number };
   cooldownMs: number;
   logDays: number;
+  tunnus?: {
+    url?: string | undefined;
+    token?: string | undefined;
+    from?: string | undefined;
+    tenant?: string | undefined;
+  } | undefined;
 }
 
 function int(value: string | undefined, fallback: number): number {
@@ -38,7 +44,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       perDay: Math.max(1, int(env["PINOTIFY_LIMIT_PER_DAY"], 20))
     },
     cooldownMs: Math.max(0, int(env["PINOTIFY_COOLDOWN_MS"], 60_000)),
-    logDays: Math.max(1, int(env["PINOTIFY_LOG_DAYS"], 90))
+    logDays: Math.max(1, int(env["PINOTIFY_LOG_DAYS"], 90)),
+    tunnus: {
+      url: text(env["PINOTIFY_TUNNUS_URL"] ?? env["TUNNUS_URL"]),
+      token: text(env["PINOTIFY_TUNNUS_TOKEN"] ?? env["TUNNUS_MAIL_RELAY_TOKEN"] ?? env["MAIL_RELAY_TOKEN"]),
+      from: text(env["PINOTIFY_TUNNUS_FROM"] ?? env["TUNNUS_MAIL_FROM"]),
+      tenant: text(env["PINOTIFY_TUNNUS_TENANT"])
+    }
   };
   return config;
 }
