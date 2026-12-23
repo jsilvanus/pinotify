@@ -26,6 +26,16 @@ Node 22+ (Node 24 on the Pi), ESM, TypeScript, Fastify, pnpm, EUPL-1.2. Port `31
 
 Both are Bearer tokens on every `/api` request. Without tokens only simulation mode is open.
 
+### Access levels (`PINOTIFY_ACCESS_ENFORCE`)
+
+Shared contract: `piecosystem docs/access-levels.md`. Levels: view < content-creation < operate < setup < admin, one key each: `PINOTIFY_KEY_VIEW`, `PINOTIFY_KEY_CONTENT_CREATION`, `PINOTIFY_KEY_OPERATE`, `PINOTIFY_KEY_SETUP`, `PINOTIFY_KEY_ADMIN`.
+
+- `off` (default): the tokens above, unchanged.
+- `log`: the level check runs and logs refusals, but still serves.
+- `on`: 401 without a known key, 403 for a key of too low a level. The tokens above are then ignored.
+
+Classes: `POST /api/v1/notify` operate; contacts (all reads and writes) admin; `PUT`/`DELETE /api/v1/provider` setup; log and outbox view. `/health` and `/openapi.json` stay open.
+
 ## Run
 
 ```
