@@ -1,3 +1,5 @@
+import { readAccessConfig, type AccessConfig } from "./access.js";
+
 export interface AppConfig {
   host: string;
   port: number;
@@ -10,6 +12,8 @@ export interface AppConfig {
   limits: { perHour: number; perDay: number };
   cooldownMs: number;
   logDays: number;
+  /** Access levels (piecosystem docs/access-levels.md). Default: enforce off. */
+  access?: AccessConfig | undefined;
   tunnus?: {
     url?: string | undefined;
     token?: string | undefined;
@@ -45,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     cooldownMs: Math.max(0, int(env["PINOTIFY_COOLDOWN_MS"], 60_000)),
     logDays: Math.max(1, int(env["PINOTIFY_LOG_DAYS"], 90)),
+    access: readAccessConfig(env, "PINOTIFY"),
     tunnus: {
       url: text(env["PINOTIFY_TUNNUS_URL"] ?? env["TUNNUS_URL"]),
       token: text(env["PINOTIFY_TUNNUS_TOKEN"] ?? env["TUNNUS_MAIL_RELAY_TOKEN"] ?? env["MAIL_RELAY_TOKEN"]),

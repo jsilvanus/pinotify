@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { SecretBoxError } from "@jsilvanus/notify-core";
 import type { AppConfig } from "./config.js";
 import { HubError, NotifyHub, type HubOptions } from "./hub.js";
+import { decide } from "./access.js";
 
 type Role = "admin" | "send";
 
@@ -39,8 +40,20 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
   });
 
   // Routes under /api need a token. /api/v1/notify takes the send token; everything else needs the admin token.
+  // Access levels (piecosystem docs/access-levels.md). `off` keeps the legacy token check below unchanged.
+  const access = config.access ?? { mode: "off" as const, keys: [] };
   app.addHook("onRequest", async (req, reply) => {
     if (!req.url.startsWith("/api")) return;
+    if (access.mode !== "off") {
+      const pattern = req.routeOptions?.url ?? req.url.split("?")[0] ?? req.url;
+      const decision = decide(req.method, pattern, req.headers.authorization, access.keys);
+      if (decision.allowed) return;
+      if (access.mode === "log") {
+        req.log.warn({ event: "access_would_refuse", route: `${req.method} ${pattern}`, required: decision.required, presented: decision.presented ?? null });
+        return;
+      }
+      return reply.status(decision.status === 403 ? 403 : 401).send({ error: decision.status === 403 ? "Forbidden" : "Unauthorized" });
+    }
     const role = roleOf(config, req.headers.authorization);
     if (!role) return reply.status(401).send({ error: "Unauthorized" });
     const sendRoute = req.method === "POST" && req.url.split("?")[0] === "/api/v1/notify";
