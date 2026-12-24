@@ -1,27 +1,29 @@
 process.env["NODE_ENV"] = "test";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapStatus, GatewayPoller, unknownSnapshot } from "../src/indicators.js";
+import { mapConnections, GatewayPoller, unknownSnapshot } from "../src/indicators.js";
 import { ScreenHub } from "../src/screen.js";
 import { EventEmitter } from "node:events";
 
-const status = {
-  atem: { configured: true, connected: false },
-  encoder: { configured: true, connected: true },
-  pisound: { connected: false },
-  pivoice: { connected: true },
-  transcripts: { source: { configured: true, connected: true } },
-  youtube: { state: "live" },
-  cameras: [
-    { id: "cam1", connection: "connected" },
-    { id: "cam2", connection: "frozen" }
+const connections = {
+  service: "pigateway",
+  at: "2026-12-24T20:40:00.000Z",
+  items: [
+    { id: "atem", label: "ATEM", state: "off", configured: true, lastSeenAt: null },
+    { id: "encoder", label: "Encoder", state: "connected", configured: true, lastSeenAt: null },
+    { id: "soundweb", label: "Sound system", state: "off", configured: null, lastSeenAt: null },
+    { id: "cam1", label: "Camera 1", state: "connected", configured: true, lastSeenAt: null },
+    { id: "cam2", label: "Camera 2", state: "off", configured: true, lastSeenAt: null },
+    { id: "pivoice", label: "Voice", state: "connected", configured: null, lastSeenAt: null },
+    { id: "auditor", label: "Auditor", state: "connected", configured: true, lastSeenAt: null },
+    { id: "youtube", label: "YouTube", state: "connected", configured: null, lastSeenAt: null }
   ]
 };
 
-const byId = (snap: ReturnType<typeof mapStatus>) => Object.fromEntries(snap.indicators.map((i) => [i.id, i.state]));
+const byId = (snap: ReturnType<typeof mapConnections>) => Object.fromEntries(snap.indicators.map((i) => [i.id, i.state]));
 
-test("mapStatus: the AV rack shows off (not a problem) when unreachable; cameras and captions map", () => {
-  const states = byId(mapStatus(status, 1));
+test("mapConnections: AV rack off is grey, cameras and captions off are problems", () => {
+  const states = byId(mapConnections(connections, 1));
   assert.equal(states["atem"], "off");
   assert.equal(states["encoder"], "ok");
   assert.equal(states["soundweb"], "off");
@@ -31,23 +33,22 @@ test("mapStatus: the AV rack shows off (not a problem) when unreachable; cameras
   assert.equal(states["youtube"], "ok");
 });
 
-test("mapStatus: fields missing from the gateway read as unknown, never as ok", () => {
-  const states = byId(mapStatus({}, 1));
+test("mapConnections: missing or unknown items read as unknown, never as ok", () => {
+  const states = byId(mapConnections({ items: [{ id: "atem", state: "maybe" }] }, 1));
   assert.equal(states["atem"], "unknown");
   assert.equal(states["cam1"], "unknown");
   assert.equal(states["captions"], "unknown");
-  assert.equal(states["youtube"], "unknown");
-  assert.equal(mapStatus({}, 1).gateway, "ok");
+  assert.equal(mapConnections({}, 1).gateway, "ok");
 });
 
 test("poller: a failed or slow gateway gives an unknown snapshot, never the last known values", async () => {
   const seen: string[] = [];
   let mode: "ok" | "down" = "ok";
   const fetchImpl = (async (url: string, init: RequestInit) => {
-    assert.match(url, /\/api\/v1\/status$/);
+    assert.match(url, /\/api\/v1\/connections$/);
     assert.equal((init.headers as Record<string, string>).authorization, "Bearer view-key");
     if (mode === "down") throw new Error("connect ECONNREFUSED");
-    return new Response(JSON.stringify(status), { status: 200 });
+    return new Response(JSON.stringify(connections), { status: 200 });
   }) as typeof fetch;
   const poller = new GatewayPoller({
     baseUrl: "http://gateway.example.invalid:3000/",
@@ -86,7 +87,7 @@ test("screen hub: indicator snapshots reach an open stream and are sent first on
     }),
     hijack() {}
   } as unknown as Parameters<ScreenHub["attach"]>[0];
-  hub.setIndicators(mapStatus(status, 2));
+  hub.setIndicators(mapConnections(connections, 2));
   hub.attach(reply, 0);
   assert.match(frames[0]!, /^event: indicators/);
   hub.setIndicators(unknownSnapshot(3));

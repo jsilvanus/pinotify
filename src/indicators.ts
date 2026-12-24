@@ -20,55 +20,35 @@ export interface GatewayPollerOptions {
 }
 
 type Json = Record<string, unknown>;
-const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null;
+type Connection = { id: string; state: "connected" | "off" | "unknown" };
 
-/** Maps pigateway's /api/v1/status to the box's indicator row. Missing fields read as "unknown". */
-export function mapStatus(status: unknown, now = Date.now()): IndicatorSnapshot {
-  const s: Json = isObj(status) ? status : {};
-  const at = (k: string): Json | undefined => (isObj(s[k]) ? (s[k] as Json) : undefined);
-  const rackState = (connected: unknown, configured: unknown = true): "ok" | "off" | "unknown" => {
-    if (typeof connected === "boolean") return connected ? "ok" : "off";
-    return configured === false ? "off" : "unknown";
-  };
-  const camera = (id: string): "ok" | "problem" | "unknown" => {
-    const cams = Array.isArray(s["cameras"]) ? (s["cameras"] as Json[]) : [];
-    const cam = cams.find((c) => c["id"] === id);
-    const connection = typeof cam?.["connection"] === "string" ? (cam["connection"] as string) : undefined;
-    if (!connection) return "unknown";
-    if (["connected", "ok", "online", "streaming"].includes(connection)) return "ok";
-    if (["disconnected", "offline", "error", "failed", "frozen"].includes(connection)) return "problem";
+/** Maps pigateway's /api/v1/connections items to the box's indicator row. Missing items read as "unknown". */
+export function mapConnections(body: unknown, now = Date.now()): IndicatorSnapshot {
+  const items: Connection[] = Array.isArray((body as Json | undefined)?.["items"])
+    ? ((body as Json)["items"] as Array<Json>)
+        .filter((i) => typeof i["id"] === "string")
+        .map((i) => ({ id: i["id"] as string, state: (["connected", "off"].includes(i["state"] as string) ? i["state"] : "unknown") as Connection["state"] }))
+    : [];
+  const get = (id: string): Connection["state"] => items.find((i) => i.id === id)?.state ?? "unknown";
+  // Rack devices: off is shown as grey and raises nothing. Cameras and the captions chain: off is a problem.
+  const rack = (id: string): "ok" | "off" | "unknown" => (get(id) === "connected" ? "ok" : get(id) === "off" ? "off" : "unknown");
+  const watched = (ids: string[]): "ok" | "problem" | "unknown" => {
+    const states = ids.map(get);
+    if (states.some((s) => s === "off")) return "problem";
+    if (states.every((s) => s === "connected")) return "ok";
     return "unknown";
   };
-  const atem = at("atem");
-  const encoder = at("encoder");
-  const sound = at("pisound");
-  const voice = at("pivoice");
-  const transcripts = at("transcripts");
-  const source = isObj(transcripts?.["source"]) ? (transcripts?.["source"] as Json) : undefined;
-  const youtube = at("youtube");
-  const ytState = typeof youtube?.["state"] === "string" ? (youtube["state"] as string) : undefined;
-
   return {
     at: now,
     gateway: "ok",
     indicators: [
-      { id: "atem", label: "ATEM", state: rackState(atem?.["connected"], atem?.["configured"]) },
-      { id: "encoder", label: "Encoder", state: rackState(encoder?.["connected"], encoder?.["configured"]) },
-      { id: "soundweb", label: "Sound system", state: rackState(sound?.["connected"]) },
-      { id: "cam1", label: "Camera 1", state: camera("cam1") },
-      { id: "cam2", label: "Camera 2", state: camera("cam2") },
-      {
-        id: "captions",
-        label: "Captions (voice, auditor)",
-        state: typeof voice?.["connected"] === "boolean" && typeof source?.["connected"] === "boolean"
-          ? (voice["connected"] && source["connected"] ? "ok" : "problem")
-          : "unknown"
-      },
-      {
-        id: "youtube",
-        label: "YouTube",
-        state: ytState === undefined ? "unknown" : ["error", "failed"].includes(ytState) ? "problem" : "ok"
-      }
+      { id: "atem", label: "ATEM", state: rack("atem") },
+      { id: "encoder", label: "Encoder", state: rack("encoder") },
+      { id: "soundweb", label: "Sound system", state: rack("soundweb") },
+      { id: "cam1", label: "Camera 1", state: watched(["cam1"]) },
+      { id: "cam2", label: "Camera 2", state: watched(["cam2"]) },
+      { id: "captions", label: "Captions (voice, auditor)", state: watched(["pivoice", "auditor"]) },
+      { id: "youtube", label: "YouTube", state: watched(["youtube"]) }
     ]
   };
 }
@@ -92,13 +72,13 @@ export class GatewayPoller {
 
   /** One poll. Never throws: a failure becomes an "unknown" snapshot. */
   async pollOnce(): Promise<IndicatorSnapshot> {
-    const url = `${this.options.baseUrl.replace(/\/+$/, "")}/api/v1/status`;
+    const url = `${this.options.baseUrl.replace(/\/+$/, "")}/api/v1/connections`;
     const headers: Record<string, string> = { accept: "application/json" };
     if (this.options.viewKey) headers.authorization = `Bearer ${this.options.viewKey}`;
     try {
       const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(this.options.timeoutMs ?? 4000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const snapshot = mapStatus(await res.json());
+      const snapshot = mapConnections(await res.json());
       this.options.onSnapshot(snapshot);
       return snapshot;
     } catch {
