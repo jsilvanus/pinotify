@@ -23,6 +23,7 @@ Node 22+ (Node 24 on the Pi), ESM, TypeScript, Fastify, pnpm, EUPL-1.2. Port `31
 
 - `PINOTIFY_ADMIN_TOKEN`: everything (contacts, provider, log, send).
 - `PINOTIFY_SEND_TOKEN`: only `POST /api/v1/notify`. Give this one to other services.
+- `PINOTIFY_SCREEN_TOKEN`: the operator alert box's own token. Accepted only on the screen channel's view routes (`GET /api/v1/screen/alerts`, `…/stream`, `/api/v1/screen/indicators`, and `POST …/alerts/:id/received`), in every access mode. Refused on every other route, including publishing an alert. It must differ from the admin and send tokens.
 
 Both are Bearer tokens on every `/api` request. Without tokens only simulation mode is open.
 

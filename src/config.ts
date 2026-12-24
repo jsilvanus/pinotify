@@ -6,6 +6,8 @@ export interface AppConfig {
   mode: "simulation" | "production";
   adminToken?: string | undefined;
   sendToken?: string | undefined;
+  /** The operator alert box's own token: accepted only on the screen channel's view routes (see app.ts). */
+  screenToken?: string | undefined;
   secretKey?: string | undefined;
   dataDir: string;
   superuser: { name?: string | undefined; email?: string | undefined; sms?: string | undefined };
@@ -38,6 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mode: env["PINOTIFY_MODE"] === "production" ? "production" : "simulation",
     adminToken: text(env["PINOTIFY_ADMIN_TOKEN"]),
     sendToken: text(env["PINOTIFY_SEND_TOKEN"]),
+    screenToken: text(env["PINOTIFY_SCREEN_TOKEN"]),
     secretKey: text(env["PINOTIFY_SECRET_KEY"]),
     dataDir: text(env["PINOTIFY_DATA_DIR"]) ?? "./data",
     superuser: {
@@ -76,6 +79,9 @@ export function configProblems(config: AppConfig): string[] {
   }
   if (config.adminToken && config.sendToken && config.adminToken === config.sendToken) {
     problems.push("PINOTIFY_SEND_TOKEN must differ from PINOTIFY_ADMIN_TOKEN");
+  }
+  if (config.screenToken && (config.screenToken === config.adminToken || config.screenToken === config.sendToken)) {
+    problems.push("PINOTIFY_SCREEN_TOKEN must differ from the admin and send tokens");
   }
   return problems;
 }

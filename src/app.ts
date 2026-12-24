@@ -26,6 +26,15 @@ function roleOf(config: AppConfig, header: string | undefined): Role | null {
   return null;
 }
 
+/**
+ * The alert box's own token (PINOTIFY_SCREEN_TOKEN) is accepted only on the screen channel's view routes:
+ * list, stream, indicators and receipts. It is refused everywhere else, in every access mode.
+ */
+export function isScreenViewRoute(method: string, path: string): boolean {
+  if (method === "GET") return path === "/api/v1/screen/alerts" || path === "/api/v1/screen/alerts/stream" || path === "/api/v1/screen/indicators";
+  return method === "POST" && /^\/api\/v1\/screen\/alerts\/\d+\/received$/.test(path);
+}
+
 const CHANNELS = new Set(["email", "sms", "notification"]);
 
 export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: FastifyInstance; hub: NotifyHub } {
@@ -46,6 +55,12 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
   const access = config.access ?? { mode: "off" as const, keys: [] };
   app.addHook("onRequest", async (req, reply) => {
     if (!req.url.startsWith("/api")) return;
+    const path = req.url.split("?")[0] ?? "";
+    const presented = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : undefined;
+    if (config.screenToken && presented !== undefined && sameToken(presented, config.screenToken)) {
+      if (isScreenViewRoute(req.method, path)) return;
+      return reply.status(403).send({ error: "Forbidden" });
+    }
     if (access.mode !== "off") {
       const pattern = req.routeOptions?.url ?? req.url.split("?")[0] ?? req.url;
       const decision = decide(req.method, pattern, req.headers.authorization, access.keys);
@@ -58,7 +73,6 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
     }
     const role = roleOf(config, req.headers.authorization);
     if (!role) return reply.status(401).send({ error: "Unauthorized" });
-    const path = req.url.split("?")[0] ?? "";
     const sendRoute = req.method === "POST" && path === "/api/v1/notify";
     // The operator screen channel takes either token, so the alert box can run with the send token only.
     const screenRoute = path === "/api/v1/screen/alerts" || path === "/api/v1/screen/alerts/stream" || /^\/api\/v1\/screen\/alerts\/\d+\/received$/.test(path);
