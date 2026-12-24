@@ -42,6 +42,29 @@
     "/api/v1/log": {
       "get": { "summary": "Recent attempts, newest first; slugs and outcomes only, no addresses or texts (admin)", "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 } }], "responses": { "200": { "description": "Entries" } } }
     },
+    "/api/v1/screen/alerts": {
+      "get": { "summary": "Recent operator screen alerts (view)", "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "maximum": 200 } }], "responses": { "200": { "description": "Alerts, oldest first" } } },
+      "post": {
+        "summary": "Publish an alert to the operator screen (operate). Short plain text; never addresses or secrets.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["severity", "source", "title"], "properties": {
+          "severity": { "type": "string", "enum": ["info", "warning", "serious"] },
+          "source": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+          "key": { "type": "string", "description": "Grouping key; defaults to source and title" },
+          "title": { "type": "string", "maxLength": 80 },
+          "text": { "type": "string", "maxLength": 300 }
+        } } } } },
+        "responses": { "202": { "description": "Published" }, "400": { "description": "Invalid alert" } }
+      }
+    },
+    "/api/v1/screen/alerts/stream": {
+      "get": { "summary": "Server-Sent Events stream of alerts (view). Send Last-Event-ID to replay missed alerts.", "responses": { "200": { "description": "text/event-stream, event alert" } } }
+    },
+    "/api/v1/screen/alerts/{id}/received": {
+      "post": { "summary": "Alert box confirms it showed an alert (view)", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "204": { "description": "Recorded" }, "404": { "description": "Unknown or old alert" } } }
+    },
+    "/api/v1/screen/indicators": {
+      "get": { "summary": "Latest connection indicators read from pigateway (view). Unknown, never stale, when the gateway does not answer.", "responses": { "200": { "description": "Snapshot" }, "404": { "description": "No snapshot yet" } } }
+    },
     "/api/v1/outbox": {
       "get": { "summary": "Messages the simulated provider accepted (simulation mode only, admin)", "responses": { "200": { "description": "Messages" }, "404": { "description": "Not in simulation mode" } } }
     }

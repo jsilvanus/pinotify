@@ -110,6 +110,13 @@ export const ROUTE_LEVELS: Readonly<Record<string, AccessLevel>> = {
   "PUT /api/v1/contacts/:slug": "admin",
   "DELETE /api/v1/contacts/:slug": "admin",
 
+  // Operator screen channel: posting an alert is operate (the Pi apps send it); reading the box is view
+  "POST /api/v1/screen/alerts": "operate",
+  "GET /api/v1/screen/alerts": "view",
+  "GET /api/v1/screen/alerts/stream": "view",
+  "GET /api/v1/screen/indicators": "view",
+  "POST /api/v1/screen/alerts/:id/received": "view",
+
   // Provider settings and deletes: setup
   "PUT /api/v1/provider": "setup",
   "DELETE /api/v1/provider": "setup",

@@ -55,6 +55,18 @@ pinotify log 10
 
 The HTTP contract is `openapi/openapi.json` (also served at `/openapi.json`).
 
+## Operator screen channel
+
+Short alerts for the operator PC's alert box (the `simple-alert-box` app), which is independent of picontrol. Any pi* app with the operate key can publish; the box reads the stream with the view key.
+
+- `POST /api/v1/screen/alerts` (operate): `severity` (`info`, `warning`, `serious`), `source` (short app name), `title` (max 80), `text` (max 300), optional `key` (repeats with the same key are one alert on the box).
+- `GET /api/v1/screen/alerts/stream` (view): Server-Sent Events; `Last-Event-ID` replays missed alerts. `GET /api/v1/screen/alerts` lists the recent ones (view).
+- `POST /api/v1/screen/alerts/:id/received` (view): the box confirms it showed an alert. Only the count and the time of the newest receipt are kept, with the alert, in memory.
+
+- **Indicators:** when `PINOTIFY_GATEWAY_URL` is set, pinotify reads pigateway's `/api/v1/connections` every `PINOTIFY_GATEWAY_POLL_MS` (default 15 s) with the view key `PINOTIFY_GATEWAY_VIEW_KEY`, and sends a small `indicators` event on the same stream: ATEM, encoder, sound system, cameras 1 and 2, the captions chain and YouTube. Each is `ok`, `problem`, `off` or `unknown`. An unreachable ATEM, encoder or sound system is `off` (AV rack rule), and no alert comes from it. When pigateway does not answer, every indicator is `unknown`, never the last known value. `GET /api/v1/screen/indicators` (view) returns the latest snapshot.
+
+Alerts are kept in memory (the newest 200) and lost on restart. Nothing is written to disk and alerts are never logged. Without access levels (`off`) the screen routes take either token.
+
 ## Contacts are personal data
 
 Keep them out of git, memory files and chat. Consent is stored per channel on each contact; a contact without consent for a channel cannot receive on it. Setting `PINOTIFY_SUPERUSER_EMAIL` or `_SMS` counts as that person's consent for that channel.

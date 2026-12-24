@@ -1,0 +1,103 @@
+/**
+ * Connection indicators for the operator alert box. pinotify reads pigateway's own status with a view-level key
+ * and passes a small snapshot on to the box. pinotify never changes anything in pigateway, never polls the hardware
+ * itself, and says "unknown" (never the last known value) when pigateway does not answer.
+ *
+ * AV rack rule (Juha 2026-12-22): ATEM, encoder and sound system are off outside services. An unreachable one is
+ * shown as "off" (grey) and raises no alert.
+ */
+import type { IndicatorSnapshot } from "./screen.js";
+
+export interface GatewayPollerOptions {
+  /** pigateway base URL, for example http://192.0.2.10:3000 (from the environment, never in the repo). */
+  baseUrl: string;
+  /** View-level key for pigateway (Bearer). */
+  viewKey?: string | undefined;
+  intervalMs: number;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  onSnapshot: (snapshot: IndicatorSnapshot) => void;
+}
+
+type Json = Record<string, unknown>;
+type Connection = { id: string; state: "connected" | "off" | "unknown" };
+
+/** Maps pigateway's /api/v1/connections items to the box's indicator row. Missing items read as "unknown". */
+export function mapConnections(body: unknown, now = Date.now()): IndicatorSnapshot {
+  const items: Connection[] = Array.isArray((body as Json | undefined)?.["items"])
+    ? ((body as Json)["items"] as Array<Json>)
+        .filter((i) => typeof i["id"] === "string")
+        .map((i) => ({ id: i["id"] as string, state: (["connected", "off"].includes(i["state"] as string) ? i["state"] : "unknown") as Connection["state"] }))
+    : [];
+  const get = (id: string): Connection["state"] => items.find((i) => i.id === id)?.state ?? "unknown";
+  // Rack devices: off is shown as grey and raises nothing. Cameras and the captions chain: off is a problem.
+  const rack = (id: string): "ok" | "off" | "unknown" => (get(id) === "connected" ? "ok" : get(id) === "off" ? "off" : "unknown");
+  const watched = (ids: string[]): "ok" | "problem" | "unknown" => {
+    const states = ids.map(get);
+    if (states.some((s) => s === "off")) return "problem";
+    if (states.every((s) => s === "connected")) return "ok";
+    return "unknown";
+  };
+  return {
+    at: now,
+    gateway: "ok",
+    indicators: [
+      { id: "atem", label: "ATEM", state: rack("atem") },
+      { id: "encoder", label: "Encoder", state: rack("encoder") },
+      { id: "soundweb", label: "Sound system", state: rack("soundweb") },
+      { id: "cam1", label: "Camera 1", state: watched(["cam1"]) },
+      { id: "cam2", label: "Camera 2", state: watched(["cam2"]) },
+      { id: "captions", label: "Captions (voice, auditor)", state: watched(["pivoice", "auditor"]) },
+      { id: "youtube", label: "YouTube", state: watched(["youtube"]) }
+    ]
+  };
+}
+
+/** The gateway answered nothing usable: every indicator is unknown. */
+export function unknownSnapshot(now = Date.now()): IndicatorSnapshot {
+  const ids: Array<[string, string]> = [
+    ["atem", "ATEM"], ["encoder", "Encoder"], ["soundweb", "Sound system"], ["cam1", "Camera 1"],
+    ["cam2", "Camera 2"], ["captions", "Captions (voice, auditor)"], ["youtube", "YouTube"]
+  ];
+  return { at: now, gateway: "unknown", indicators: ids.map(([id, label]) => ({ id, label, state: "unknown" as const })) };
+}
+
+export class GatewayPoller {
+  private timer: NodeJS.Timeout | undefined;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(private readonly options: GatewayPollerOptions) {
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  /** One poll. Never throws: a failure becomes an "unknown" snapshot. */
+  async pollOnce(): Promise<IndicatorSnapshot> {
+    const url = `${this.options.baseUrl.replace(/\/+$/, "")}/api/v1/connections`;
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (this.options.viewKey) headers.authorization = `Bearer ${this.options.viewKey}`;
+    try {
+      const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(this.options.timeoutMs ?? 4000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const snapshot = mapConnections(await res.json());
+      this.options.onSnapshot(snapshot);
+      return snapshot;
+    } catch {
+      // Logged without the address or the key: only the fact that the gateway did not answer.
+      const snapshot = unknownSnapshot();
+      this.options.onSnapshot(snapshot);
+      return snapshot;
+    }
+  }
+
+  start(): void {
+    if (this.timer) return;
+    void this.pollOnce();
+    this.timer = setInterval(() => void this.pollOnce(), this.options.intervalMs);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+}
