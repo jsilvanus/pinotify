@@ -55,6 +55,16 @@ pinotify log 10
 
 The HTTP contract is `openapi/openapi.json` (also served at `/openapi.json`).
 
+## Operator screen channel
+
+Short alerts for the operator PC's alert box (the `simple-alert-box` app), which is independent of picontrol. Any pi* app with the operate key can publish; the box reads the stream with the view key.
+
+- `POST /api/v1/screen/alerts` (operate): `severity` (`info`, `warning`, `serious`), `source` (short app name), `title` (max 80), `text` (max 300), optional `key` (repeats with the same key are one alert on the box).
+- `GET /api/v1/screen/alerts/stream` (view): Server-Sent Events; `Last-Event-ID` replays missed alerts. `GET /api/v1/screen/alerts` lists the recent ones (view).
+- `POST /api/v1/screen/alerts/:id/received` (view): the box confirms it showed an alert. Only the count and the time of the newest receipt are kept, with the alert, in memory.
+
+Alerts are kept in memory (the newest 200) and lost on restart. Nothing is written to disk and alerts are never logged. Without access levels (`off`) the screen routes take either token.
+
 ## Contacts are personal data
 
 Keep them out of git, memory files and chat. Consent is stored per channel on each contact; a contact without consent for a channel cannot receive on it. Setting `PINOTIFY_SUPERUSER_EMAIL` or `_SMS` counts as that person's consent for that channel.

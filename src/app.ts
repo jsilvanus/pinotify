@@ -5,6 +5,7 @@ import { SecretBoxError } from "@jsilvanus/notify-core";
 import type { AppConfig } from "./config.js";
 import { HubError, NotifyHub, type HubOptions } from "./hub.js";
 import { decide } from "./access.js";
+import { ScreenError, ScreenHub, type ScreenInput } from "./screen.js";
 
 type Role = "admin" | "send";
 
@@ -56,7 +57,11 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
     }
     const role = roleOf(config, req.headers.authorization);
     if (!role) return reply.status(401).send({ error: "Unauthorized" });
-    const sendRoute = req.method === "POST" && req.url.split("?")[0] === "/api/v1/notify";
+    const path = req.url.split("?")[0] ?? "";
+    const sendRoute = req.method === "POST" && path === "/api/v1/notify";
+    // The operator screen channel takes either token, so the alert box can run with the send token only.
+    const screenRoute = path === "/api/v1/screen/alerts" || path === "/api/v1/screen/alerts/stream" || /^\/api\/v1\/screen\/alerts\/\d+\/received$/.test(path);
+    if (screenRoute) return;
     if (!sendRoute && role !== "admin") return reply.status(403).send({ error: "Admin token required" });
   });
 
@@ -113,6 +118,34 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
   app.get("/api/v1/outbox", async (_req, reply) => {
     if (config.mode !== "simulation") return reply.status(404).send({ error: "Only available in simulation mode" });
     return hub.getOutbox();
+  });
+
+  // Operator screen channel (src/screen.ts): short alerts for the operator PC's alert box.
+  const screen = new ScreenHub();
+  app.post<{ Body: unknown }>("/api/v1/screen/alerts", async (req, reply) => {
+    const body = (req.body ?? {}) as ScreenInput;
+    try {
+      const alert = screen.publish(body);
+      return reply.status(202).send(alert);
+    } catch (err) {
+      if (err instanceof ScreenError) throw new HubError(err.statusCode, err.message);
+      throw err;
+    }
+  });
+  app.get<{ Querystring: { limit?: string } }>("/api/v1/screen/alerts", async (req) => {
+    const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit ?? "50", 10) || 50));
+    return screen.recent(limit);
+  });
+  app.post<{ Params: { id: string } }>("/api/v1/screen/alerts/:id/received", async (req, reply) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const alert = Number.isInteger(id) ? screen.receipt(id) : undefined;
+    if (!alert) throw new HubError(404, "Unknown or old alert");
+    return reply.status(204).send();
+  });
+  app.get("/api/v1/screen/alerts/stream", (req, reply) => {
+    const lastEventId = Number.parseInt(String(req.headers["last-event-id"] ?? "0"), 10) || 0;
+    screen.attach(reply, lastEventId);
+    return reply;
   });
 
   const purge = setInterval(() => void hub.purgeLog().catch(() => {}), 6 * 3_600_000);
