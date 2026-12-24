@@ -56,7 +56,19 @@ export interface IndicatorSnapshot {
   at: number;
   /** "ok" when the gateway answered, "unknown" when it did not: never the last known value. */
   gateway: "ok" | "unknown";
-  indicators: Array<{ id: string; label: string; state: "ok" | "problem" | "off" | "unknown" }>;
+  /** "waiting": nothing is wrong and nothing is expected yet (captions closed on purpose, no speech). Grey, no alert. */
+  indicators: Array<{ id: string; label: string; state: "ok" | "problem" | "off" | "waiting" | "unknown" }>;
+  /** The selected YouTube broadcast in plain words; state "unknown" when pigateway has none. */
+  broadcast?: BroadcastLine;
+}
+
+export interface BroadcastLine {
+  state: "none" | "not_ready" | "ready" | "live" | "ended" | "unknown";
+  id: string | null;
+  title: string | null;
+  startsAt: string | null;
+  missing: string[];
+  encoder: "sending" | "not_sending" | "unknown";
 }
 
 /** Default grouping key: source and title in lowercase, with runs of other characters turned into hyphens. */

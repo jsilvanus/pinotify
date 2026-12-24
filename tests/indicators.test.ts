@@ -1,7 +1,7 @@
 process.env["NODE_ENV"] = "test";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapConnections, GatewayPoller, unknownSnapshot } from "../src/indicators.js";
+import { mapConnections, mapBroadcastLine, GatewayPoller, unknownSnapshot } from "../src/indicators.js";
 import { ScreenHub } from "../src/screen.js";
 import { EventEmitter } from "node:events";
 
@@ -92,4 +92,57 @@ test("screen hub: indicator snapshots reach an open stream and are sent first on
   assert.match(frames[0]!, /^event: indicators/);
   hub.setIndicators(unknownSnapshot(3));
   assert.match(frames.at(-1)!, /"gateway":"unknown"/);
+});
+
+const conn = (captions: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+  items: [
+    { id: "pivoice", state: captions["pivoice"] ?? "connected" },
+    { id: "auditor", state: captions["auditor"] ?? "connected" },
+    { id: "cam1", state: "connected" },
+    { id: "cam2", state: "connected" },
+    { id: "youtube", state: "connected" }
+  ],
+  ...extra
+});
+const captionsOf = (body: unknown) => mapConnections(body, 1).indicators.find((i) => i.id === "captions")!.state;
+
+test("captions: closed on purpose with no speech is waiting (grey, not a problem)", () => {
+  assert.equal(captionsOf(conn({ auditor: "waiting" })), "waiting");
+});
+
+test("captions: idle to speech: the stream connected is ok", () => {
+  assert.equal(captionsOf(conn({ auditor: "connected" })), "ok");
+});
+
+test("captions: a stream failing or pivoice down is a problem, even next to waiting", () => {
+  assert.equal(captionsOf(conn({ auditor: "off" })), "problem");
+  assert.equal(captionsOf(conn({ pivoice: "off", auditor: "waiting" })), "problem");
+});
+
+test("captions: an unrecognised auditor state reads as unknown, not ok", () => {
+  assert.equal(captionsOf(conn({ auditor: "sideways" })), "unknown");
+});
+
+test("broadcast line: the readiness from pigateway passes through with its text", () => {
+  const snapshot = mapConnections(
+    conn({}, { broadcast: { state: "not_ready", id: "b1", title: "Jouluyön messu", startsAt: "2026-12-24T20:00:00.000Z", missing: ["no stream bound yet"], encoder: "not_sending" } }),
+    1
+  );
+  assert.equal(snapshot.broadcast?.state, "not_ready");
+  assert.equal(snapshot.broadcast?.title, "Jouluyön messu");
+  assert.deepEqual(snapshot.broadcast?.missing, ["no stream bound yet"]);
+});
+
+test("broadcast line: missing, odd or too-long values never break the line", () => {
+  assert.equal(mapBroadcastLine(undefined).state, "unknown");
+  assert.equal(mapBroadcastLine({ state: "dancing" }).state, "unknown");
+  const line = mapBroadcastLine({ state: "ready", title: "t".repeat(400), encoder: "on fire", missing: [1, "x"] });
+  assert.equal(line.title?.length, 200);
+  assert.equal(line.encoder, "unknown");
+  assert.deepEqual(line.missing, ["x"]);
+});
+
+test("broadcast line: unknown when pigateway has none, and in the unknown snapshot", () => {
+  assert.equal(mapConnections({ items: [] }, 1).broadcast?.state, "unknown");
+  assert.equal(unknownSnapshot(1).broadcast?.state, "unknown");
 });
