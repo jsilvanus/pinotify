@@ -62,6 +62,9 @@
     "/api/v1/screen/alerts/{id}/received": {
       "post": { "summary": "Alert box confirms it showed an alert (view)", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "204": { "description": "Recorded" }, "404": { "description": "Unknown or old alert" } } }
     },
+    "/api/v1/screen/indicators": {
+      "get": { "summary": "Latest connection indicators read from pigateway (view). Unknown, never stale, when the gateway does not answer.", "responses": { "200": { "description": "Snapshot" }, "404": { "description": "No snapshot yet" } } }
+    },
     "/api/v1/outbox": {
       "get": { "summary": "Messages the simulated provider accepted (simulation mode only, admin)", "responses": { "200": { "description": "Messages" }, "404": { "description": "Not in simulation mode" } } }
     }

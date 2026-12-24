@@ -6,6 +6,7 @@ import type { AppConfig } from "./config.js";
 import { HubError, NotifyHub, type HubOptions } from "./hub.js";
 import { decide } from "./access.js";
 import { ScreenError, ScreenHub, type ScreenInput } from "./screen.js";
+import { GatewayPoller } from "./indicators.js";
 
 type Role = "admin" | "send";
 
@@ -61,7 +62,7 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
     const sendRoute = req.method === "POST" && path === "/api/v1/notify";
     // The operator screen channel takes either token, so the alert box can run with the send token only.
     const screenRoute = path === "/api/v1/screen/alerts" || path === "/api/v1/screen/alerts/stream" || /^\/api\/v1\/screen\/alerts\/\d+\/received$/.test(path);
-    if (screenRoute) return;
+    if (screenRoute || path === "/api/v1/screen/indicators") return;
     if (!sendRoute && role !== "admin") return reply.status(403).send({ error: "Admin token required" });
   });
 
@@ -142,11 +143,26 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
     if (!alert) throw new HubError(404, "Unknown or old alert");
     return reply.status(204).send();
   });
+  app.get("/api/v1/screen/indicators", async (_req, reply) => {
+    const snapshot = screen.currentIndicators();
+    return snapshot ? snapshot : reply.status(404).send({ error: "No indicator snapshot yet" });
+  });
   app.get("/api/v1/screen/alerts/stream", (req, reply) => {
     const lastEventId = Number.parseInt(String(req.headers["last-event-id"] ?? "0"), 10) || 0;
     screen.attach(reply, lastEventId);
     return reply;
   });
+
+  if (config.gateway?.baseUrl) {
+    const poller = new GatewayPoller({
+      baseUrl: config.gateway.baseUrl,
+      viewKey: config.gateway.viewKey,
+      intervalMs: config.gateway.intervalMs,
+      onSnapshot: (snapshot) => screen.setIndicators(snapshot)
+    });
+    poller.start();
+    app.addHook("onClose", async () => poller.stop());
+  }
 
   const purge = setInterval(() => void hub.purgeLog().catch(() => {}), 6 * 3_600_000);
   purge.unref();

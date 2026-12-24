@@ -14,6 +14,8 @@ export interface AppConfig {
   logDays: number;
   /** Access levels (piecosystem docs/access-levels.md). Default: enforce off. */
   access?: AccessConfig | undefined;
+  /** Operator alert box indicators: pigateway base URL and its view key. Unset = no indicators. */
+  gateway?: { baseUrl?: string | undefined; viewKey?: string | undefined; intervalMs: number } | undefined;
   tunnus?: {
     url?: string | undefined;
     token?: string | undefined;
@@ -50,6 +52,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     cooldownMs: Math.max(0, int(env["PINOTIFY_COOLDOWN_MS"], 60_000)),
     logDays: Math.max(1, int(env["PINOTIFY_LOG_DAYS"], 90)),
     access: readAccessConfig(env, "PINOTIFY"),
+    gateway: {
+      baseUrl: text(env["PINOTIFY_GATEWAY_URL"]),
+      viewKey: text(env["PINOTIFY_GATEWAY_VIEW_KEY"]),
+      intervalMs: Math.max(5000, int(env["PINOTIFY_GATEWAY_POLL_MS"], 15_000))
+    },
     tunnus: {
       url: text(env["PINOTIFY_TUNNUS_URL"] ?? env["TUNNUS_URL"]),
       token: text(env["PINOTIFY_TUNNUS_TOKEN"] ?? env["TUNNUS_MAIL_RELAY_TOKEN"] ?? env["MAIL_RELAY_TOKEN"]),

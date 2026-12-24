@@ -48,7 +48,16 @@ const TEXT_MAX = 300;
 const BUFFER_MAX = 200;
 const HEARTBEAT_MS = 15_000;
 
-type Listener = (alert: ScreenAlert) => void;
+/** One SSE frame, already formatted. Listeners get every frame: alerts and indicator snapshots. */
+type Listener = (frame: string) => void;
+
+export interface IndicatorSnapshot {
+  /** Milliseconds since epoch when this snapshot was made. */
+  at: number;
+  /** "ok" when the gateway answered, "unknown" when it did not: never the last known value. */
+  gateway: "ok" | "unknown";
+  indicators: Array<{ id: string; label: string; state: "ok" | "problem" | "off" | "unknown" }>;
+}
 
 /** Default grouping key: source and title in lowercase, with runs of other characters turned into hyphens. */
 function defaultKey(source: unknown, title: unknown): string {
@@ -85,6 +94,18 @@ export class ScreenHub {
   private nextId = 1;
   private readonly buffer: ScreenAlert[] = [];
   private readonly listeners = new Set<Listener>();
+  private indicators: IndicatorSnapshot | null = null;
+
+  /** Latest indicator snapshot from the gateway poller (null until the first poll). */
+  currentIndicators(): IndicatorSnapshot | null {
+    return this.indicators;
+  }
+
+  setIndicators(snapshot: IndicatorSnapshot): void {
+    this.indicators = snapshot;
+    const frame = `event: indicators\ndata: ${JSON.stringify(snapshot)}\n\n`;
+    for (const listener of this.listeners) listener(frame);
+  }
 
   publish(input: ScreenInput): ScreenAlert {
     const alert: ScreenAlert = {
@@ -95,7 +116,8 @@ export class ScreenHub {
     };
     this.buffer.push(alert);
     if (this.buffer.length > BUFFER_MAX) this.buffer.splice(0, this.buffer.length - BUFFER_MAX);
-    for (const listener of this.listeners) listener(alert);
+    const frame = `id: ${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`;
+    for (const listener of this.listeners) listener(frame);
     return alert;
   }
 
@@ -129,10 +151,11 @@ export class ScreenHub {
       connection: "keep-alive",
       "x-accel-buffering": "no"
     });
-    const send = (alert: ScreenAlert) => {
-      raw.write(`id: ${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`);
-    };
-    for (const alert of this.buffer) if (alert.id > lastEventId) send(alert);
+    const send = (frame: string) => raw.write(frame);
+    for (const alert of this.buffer) {
+      if (alert.id > lastEventId) send(`id: ${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`);
+    }
+    if (this.indicators) send(`event: indicators\ndata: ${JSON.stringify(this.indicators)}\n\n`);
     raw.flushHeaders?.();
     const unsubscribe = this.subscribe(send);
     const heartbeat = setInterval(() => raw.write(": keep-alive\n\n"), HEARTBEAT_MS);

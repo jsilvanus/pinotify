@@ -114,6 +114,7 @@ export const ROUTE_LEVELS: Readonly<Record<string, AccessLevel>> = {
   "POST /api/v1/screen/alerts": "operate",
   "GET /api/v1/screen/alerts": "view",
   "GET /api/v1/screen/alerts/stream": "view",
+  "GET /api/v1/screen/indicators": "view",
   "POST /api/v1/screen/alerts/:id/received": "view",
 
   // Provider settings and deletes: setup
