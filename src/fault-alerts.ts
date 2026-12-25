@@ -44,6 +44,7 @@ export interface TimerResultIn {
 
 export interface FaultsIn {
   cameras: CameraFaultIn[];
+  captions?: { state: "ok" | "failing" | "waiting" | "unknown"; reason?: string | null; since?: number | null };
   timers: { latest: TimerResultIn[]; failures: TimerResultIn[] };
   stale: { cameras: boolean; timers: boolean };
 }
@@ -97,11 +98,16 @@ export class FaultAlerter {
       });
 
       const row = (id: string) => indicators.indicators.find((i) => i.id === id)?.state;
+      // Captions: a chain row "problem" for 60 s, or pigateway's speech watch "failing" (already waited 90 s, so no more wait here).
       const captions = row("captions");
-      this.#level("captions", captions === undefined ? null : captions === "problem", now, DEBOUNCE_MS, drafts, seeding, {
-        activate: { severity: "serious", source: "pigateway", key: "captions", title: "Captions have stopped", text: "Captions are not reaching the stream. Check the captions chain." },
-        clear: { severity: "info", source: "pigateway", key: "captions", title: "Captions working again", text: "Captions are flowing." },
-      });
+      const rowProblem = captions === undefined ? null : captions === "problem";
+      const scratch: AlertDraft[] = [];
+      this.#level("captions-row", rowProblem, now, DEBOUNCE_MS, scratch, true, captionTexts);
+      const rowActive = this.#state.levels["captions-row"]?.active === true;
+      const speech = faults?.captions?.state;
+      // No look at the chain and no speech state: nothing to say. Otherwise the fault is on or off.
+      const condition = speech === "failing" || rowActive ? true : rowProblem === null && speech === undefined ? null : false;
+      this.#level("captions", condition, now, 0, drafts, seeding, captionTexts);
       for (const cam of ["cam1", "cam2"]) {
         const state = row(cam);
         const label = cam === "cam1" ? "Camera 1" : "Camera 2";
@@ -162,12 +168,15 @@ export class FaultAlerter {
   }
 
   #timers(t: FaultsIn["timers"], now: number, drafts: AlertDraft[], seeding: boolean): void {
-    const ids = new Set([...t.latest.map((r) => r.timerId), ...t.failures.map((r) => r.timerId)]);
-    for (const timerId of ids) {
-      const st = this.#state.timers[timerId] ?? { active: false, reported: [] };
-      const latest = t.latest.find((r) => r.timerId === timerId);
-      const failures = t.failures.filter((f) => f.timerId === timerId && !st.reported.includes(f.runId));
+    // One fault per timer phase: a later success of onStart does not clear a failed warning:30, and the reverse.
+    const keys = new Set([...t.latest.map(phaseKey), ...t.failures.map(phaseKey)]);
+    for (const pk of keys) {
+      const [timerId, phase] = pk.split("\u0000");
+      const st = this.#state.timers[pk] ?? { active: false, reported: [] };
+      const latest = t.latest.find((r) => phaseKey(r) === pk);
+      const failures = t.failures.filter((f) => phaseKey(f) === pk && !st.reported.includes(f.runId));
       const name = latest?.timerName ?? failures[0]?.timerName ?? timerId;
+      const label = `${name} (${phase})`;
 
       if (seeding) {
         // First run: remember existing failures silently, so an old run is not reported as new.
@@ -177,22 +186,22 @@ export class FaultAlerter {
         for (const f of failures) {
           if (!st.active) {
             st.active = true;
-            drafts.push(timerAlert(f, name, true));
+            drafts.push(timerAlert(f, label, true));
           }
           st.reported.push(f.runId);
         }
         if (latest && isFailing(latest, now) && !st.active) {
           st.active = true;
           if (!st.reported.includes(latest.runId)) st.reported.push(latest.runId);
-          drafts.push(timerAlert(latest, name, true));
+          drafts.push(timerAlert(latest, label, true));
         }
         if (latest && !isFailing(latest, now) && st.active) {
           st.active = false;
-          drafts.push(timerAlert(latest, name, false));
+          drafts.push(timerAlert(latest, label, false));
         }
       }
       st.reported = st.reported.slice(-REPORTED_MAX);
-      this.#state.timers[timerId] = st;
+      this.#state.timers[pk] = st;
     }
   }
 
@@ -223,8 +232,17 @@ function isFailing(r: TimerResultIn, now: number): boolean {
   return !(r.oneTime && now - Date.parse(r.finishedAt) >= ONE_TIME_CLEAR_MS);
 }
 
+const captionTexts = {
+  activate: { severity: "serious" as const, source: "pigateway", key: "captions", title: "Captions have stopped", text: "Captions are not reaching the stream. Check the captions chain." },
+  clear: { severity: "info" as const, source: "pigateway", key: "captions", title: "Captions working again", text: "Captions are flowing." },
+};
+
+function phaseKey(r: Pick<TimerResultIn, "timerId" | "phase">): string {
+  return `${r.timerId}\u0000${r.phase}`;
+}
+
 function timerAlert(r: TimerResultIn, name: string, failed: boolean): AlertDraft {
-  const key = `timer:${r.timerId}`;
+  const key = `timer:${r.timerId}:${r.phase}`.toLowerCase().replace(/[^a-z0-9._:-]/g, "-").slice(0, 80);
   return failed
     ? clip({ severity: "serious", source: "pitimer", key, title: `Timer failed: ${name}`, text: r.reason ?? "The run failed. See the timer's log." })
     : clip({ severity: "info", source: "pitimer", key, title: `Timer working again: ${name}`, text: "Its latest run finished." });
