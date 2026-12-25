@@ -7,6 +7,8 @@ import { HubError, NotifyHub, type HubOptions } from "./hub.js";
 import { decide } from "./access.js";
 import { ScreenError, ScreenHub, type ScreenInput } from "./screen.js";
 import { GatewayPoller } from "./indicators.js";
+import { FaultAlerter, type FaultsIn } from "./fault-alerts.js";
+import { join } from "node:path";
 
 type Role = "admin" | "send";
 
@@ -168,11 +170,16 @@ export function buildApp(config: AppConfig, opts: HubOptions = {}): { app: Fasti
   });
 
   if (config.gateway?.baseUrl) {
+    // Faults (frozen camera, captions, lost link, failed timer, gateway down) become one operator alert each.
+    const alerter = new FaultAlerter(join(config.dataDir, "fault-alerts.json"), Date.now, (msg) => app.log.warn(msg));
     const poller = new GatewayPoller({
       baseUrl: config.gateway.baseUrl,
       viewKey: config.gateway.viewKey,
       intervalMs: config.gateway.intervalMs,
-      onSnapshot: (snapshot) => screen.setIndicators(snapshot)
+      onSnapshot: (snapshot, faults) => {
+        screen.setIndicators(snapshot);
+        for (const alert of alerter.evaluate(snapshot, (faults as FaultsIn | null) ?? null)) screen.publish(alert);
+      }
     });
     poller.start();
     app.addHook("onClose", async () => poller.stop());
