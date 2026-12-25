@@ -16,7 +16,8 @@ export interface GatewayPollerOptions {
   intervalMs: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
-  onSnapshot: (snapshot: IndicatorSnapshot) => void;
+  /** Called on every look. faults is pigateway's faults block (null when pigateway did not answer or has none). */
+  onSnapshot: (snapshot: IndicatorSnapshot, faults: unknown | null) => void;
 }
 
 type Json = Record<string, unknown>;
@@ -107,13 +108,14 @@ export class GatewayPoller {
     try {
       const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(this.options.timeoutMs ?? 4000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const snapshot = mapConnections(await res.json());
-      this.options.onSnapshot(snapshot);
+      const body = await res.json();
+      const snapshot = mapConnections(body);
+      this.options.onSnapshot(snapshot, (body as Json | undefined)?.["faults"] ?? null);
       return snapshot;
     } catch {
       // Logged without the address or the key: only the fact that the gateway did not answer.
       const snapshot = unknownSnapshot();
-      this.options.onSnapshot(snapshot);
+      this.options.onSnapshot(snapshot, null);
       return snapshot;
     }
   }
