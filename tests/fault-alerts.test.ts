@@ -190,3 +190,22 @@ test("each timer phase is its own fault: a later success of one phase does not c
   const cleared = a.evaluate(snap(), faults({ timers: { latest: [onStartOk, warnOk], failures: [failedOnStart] } }));
   assert.deepEqual(cleared.map((x) => [x.severity, x.key]), [["info", "timer:caps:onstart"]]);
 });
+
+test("captions refused by YouTube alert after the failing state and clear at the next accepted caption", () => {
+  const c = clock();
+  const a = new FaultAlerter(file(), c.now);
+  a.evaluate(snap(), faults({ captionSend: { state: "ok" } }));
+  const alerts = a.evaluate(snap(), faults({ captionSend: { state: "failing", reason: "rejected", consecutiveFailures: 3, lastError: "YouTube answered HTTP 500" } }));
+  assert.deepEqual(alerts.map((x) => [x.source, x.key, x.severity]), [["pitube", "caption-send", "serious"]]);
+  assert.match(alerts[0].text, /HTTP 500/);
+  assert.deepEqual(a.evaluate(snap(), faults({ captionSend: { state: "ok" } })).map((x) => x.severity), ["info"]);
+});
+
+test("a single refused caption, or waiting, or no report from pitube, gives no alert", () => {
+  const c = clock();
+  const a = new FaultAlerter(file(), c.now);
+  a.evaluate(snap(), faults({ captionSend: { state: "ok" } }));
+  assert.deepEqual(a.evaluate(snap(), faults({ captionSend: { state: "waiting" } })), []);
+  assert.deepEqual(a.evaluate(snap(), faults({ captionSend: { state: "unknown" } })), []);
+  assert.deepEqual(a.evaluate(snap(), faults()), []);
+});

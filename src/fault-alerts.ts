@@ -45,6 +45,7 @@ export interface TimerResultIn {
 export interface FaultsIn {
   cameras: CameraFaultIn[];
   captions?: { state: "ok" | "failing" | "waiting" | "unknown"; reason?: string | null; since?: number | null };
+  captionSend?: { state: "ok" | "failing" | "waiting" | "unknown"; reason?: string | null; consecutiveFailures?: number; lastError?: string | null };
   timers: { latest: TimerResultIn[]; failures: TimerResultIn[] };
   stale: { cameras: boolean; timers: boolean };
 }
@@ -108,6 +109,11 @@ export class FaultAlerter {
       // No look at the chain and no speech state: nothing to say. Otherwise the fault is on or off.
       const condition = speech === "failing" || rowActive ? true : rowProblem === null && speech === undefined ? null : false;
       this.#level("captions", condition, now, 0, drafts, seeding, captionTexts);
+
+      // Captions sent but refused by YouTube (three in a row, or none accepted for 120 s while live). Clears at the next accepted caption.
+      const sendState = faults?.captionSend?.state;
+      const sendCondition = sendState === undefined || sendState === "unknown" ? null : sendState === "failing";
+      this.#level("caption-send", sendCondition, now, 0, drafts, seeding, sendTexts(faults?.captionSend));
       for (const cam of ["cam1", "cam2"]) {
         const state = row(cam);
         const label = cam === "cam1" ? "Camera 1" : "Camera 2";
@@ -230,6 +236,15 @@ export class FaultAlerter {
 function isFailing(r: TimerResultIn, now: number): boolean {
   if (r.result !== "failed") return false;
   return !(r.oneTime && now - Date.parse(r.finishedAt) >= ONE_TIME_CLEAR_MS);
+}
+
+function sendTexts(send: FaultsIn["captionSend"]): { activate: AlertDraft; clear: AlertDraft } {
+  const why = send?.reason === "rejected" ? "YouTube refused the last captions." : "No caption has reached YouTube for two minutes.";
+  const detail = send?.lastError ? ` Last answer: ${send.lastError}` : "";
+  return {
+    activate: { severity: "serious", source: "pitube", key: "caption-send", title: "Captions not reaching YouTube", text: `${why}${detail}`.slice(0, 300) },
+    clear: { severity: "info", source: "pitube", key: "caption-send", title: "Captions reaching YouTube again", text: "A caption was accepted." },
+  };
 }
 
 const captionTexts = {
