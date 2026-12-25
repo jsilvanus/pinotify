@@ -90,7 +90,7 @@ test("a failed run between two looks still alerts, and the clear follows when th
   const alerts = a.evaluate(snap(), faults({
     timers: { latest: [timer({ runId: "run-2", result: "ok", reason: undefined })], failures: [timer({ runId: "run-1" })] },
   }));
-  assert.deepEqual(alerts.map((x) => [x.source, x.severity, x.key]), [["pitimer", "serious", "timer:caps"], ["pitimer", "info", "timer:caps"]]);
+  assert.deepEqual(alerts.map((x) => [x.source, x.severity, x.key]), [["pitimer", "serious", "timer:caps:onstart"], ["pitimer", "info", "timer:caps:onstart"]]);
 });
 
 test("a timer that keeps failing gives one alert for the fault, not one per run", () => {
@@ -155,4 +155,38 @@ test("a camera link problem alerts after the debounce, but the AV rack being off
   c.advance(120_000);
   // cam2 is back (so its link clears), and the switched-off ATEM raises nothing.
   assert.deepEqual(a.evaluate(rack, null).map((x) => [x.key, x.severity]), [["link:cam2", "info"]]);
+});
+
+test("captions failing during speech alerts at once, without the 60 s wait", () => {
+  const c = clock();
+  const a = new FaultAlerter(file(), c.now);
+  a.evaluate(snap(), faults({ captions: { state: "ok" } }));
+  const alerts = a.evaluate(snap(), faults({ captions: { state: "failing", reason: "no_transcripts", since: 0 } }));
+  assert.deepEqual(alerts.map((x) => [x.key, x.severity]), [["captions", "serious"]]);
+  const back = a.evaluate(snap(), faults({ captions: { state: "ok" } }));
+  assert.deepEqual(back.map((x) => [x.key, x.severity]), [["captions", "info"]]);
+});
+
+test("music without speech, a closed session and the idle close never alert as captions", () => {
+  const c = clock();
+  const a = new FaultAlerter(file(), c.now);
+  a.evaluate(snap(), faults({ captions: { state: "waiting" } }));
+  c.advance(600_000);
+  assert.deepEqual(a.evaluate(snap(), faults({ captions: { state: "waiting" } })), []);
+});
+
+test("each timer phase is its own fault: a later success of one phase does not clear the other", () => {
+  const c = clock();
+  const a = new FaultAlerter(file(), c.now);
+  a.evaluate(snap(), faults());
+  const failedOnStart = timer({ phase: "onStart", runId: "a1" });
+  const first = a.evaluate(snap(), faults({ timers: { latest: [failedOnStart], failures: [failedOnStart] } }));
+  assert.equal(first.length, 1);
+  assert.equal(first[0].key, "timer:caps:onstart");
+  const warnOk = timer({ phase: "warning:30", runId: "w1", result: "ok", reason: undefined });
+  const second = a.evaluate(snap(), faults({ timers: { latest: [failedOnStart, warnOk], failures: [failedOnStart] } }));
+  assert.deepEqual(second, []);
+  const onStartOk = timer({ phase: "onStart", runId: "a2", result: "ok", reason: undefined });
+  const cleared = a.evaluate(snap(), faults({ timers: { latest: [onStartOk, warnOk], failures: [failedOnStart] } }));
+  assert.deepEqual(cleared.map((x) => [x.severity, x.key]), [["info", "timer:caps:onstart"]]);
 });
